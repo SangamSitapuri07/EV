@@ -27,9 +27,14 @@ async function initDb(): Promise<DbState> {
   const enablePostgis = process.env.ENABLE_POSTGIS === "true";
 
   if (databaseUrl.startsWith("postgres://") || databaseUrl.startsWith("postgresql://")) {
+    const needsSsl =
+      databaseUrl.includes("supabase.co") ||
+      databaseUrl.includes("supabase.com") ||
+      databaseUrl.includes("sslmode=require");
     const pool = new Pool({
       connectionString: databaseUrl,
-      max: Number(process.env.PG_POOL_MAX ?? 15),
+      max: Number(process.env.PG_POOL_MAX ?? 10),
+      ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     });
     const db = drizzlePg(pool, { schema });
 

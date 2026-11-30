@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "@electric-sql/pglite-socket", "pg", "bcryptjs"],
+  outputFileTracingIncludes: {
+    "/api/**": ["./src/data/**", "./src/db/migrations/**"],
+  },
   images: {
     unoptimized: true,
   },
