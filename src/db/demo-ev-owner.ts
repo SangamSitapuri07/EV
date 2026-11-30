@@ -185,15 +185,6 @@ export async function ensureDemoEvOwnerAccount(db: AppDb): Promise<{
 
     if (createdFac) {
       demoFac = createdFac;
-    } else {
-      [demoFac] = await db
-        .select()
-        .from(facilities)
-        .where(eq(facilities.slug, DEMO_EV_HUB_SLUG))
-        .limit(1);
-    }
-
-    if (demoFac) {
       const hours = Array.from({ length: 7 }, (_, dayOfWeek) => ({
         facilityId: demoFac!.id,
         dayOfWeek,
@@ -309,6 +300,12 @@ export async function ensureDemoEvOwnerAccount(db: AppDb): Promise<{
           },
         ]);
       }
+    } else {
+      [demoFac] = await db
+        .select()
+        .from(facilities)
+        .where(eq(facilities.slug, DEMO_EV_HUB_SLUG))
+        .limit(1);
     }
   }
 

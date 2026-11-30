@@ -20,6 +20,7 @@ interface DbState {
 const globalForDb = globalThis as unknown as {
   __smartMobilityDbPromise?: Promise<DbState>;
   __smartMobilitySeeded?: boolean;
+  __smartMobilityReadyPromise?: Promise<DbState>;
 };
 
 async function initDb(): Promise<DbState> {
@@ -31,9 +32,12 @@ async function initDb(): Promise<DbState> {
       databaseUrl.includes("supabase.co") ||
       databaseUrl.includes("supabase.com") ||
       databaseUrl.includes("sslmode=require");
+    const defaultMax = process.env.VERCEL ? 2 : 10;
     const pool = new Pool({
       connectionString: databaseUrl,
-      max: Number(process.env.PG_POOL_MAX ?? 10),
+      max: Number(process.env.PG_POOL_MAX ?? defaultMax),
+      idleTimeoutMillis: 10000,
+      connectionTimeoutMillis: 10000,
       ...(needsSsl ? { ssl: { rejectUnauthorized: false } } : {}),
     });
     const db = drizzlePg(pool, { schema });
@@ -115,75 +119,84 @@ export async function getDb(): Promise<AppDb> {
 
 export async function ensureDatabaseReady(): Promise<DbState> {
   const state = await getDbState();
-  if (!globalForDb.__smartMobilitySeeded) {
-    // Check if users table exists; if not, run 0001_init.sql and seed
-    const rows = await state.rawQuery<{ exists: boolean }>(
-      `SELECT EXISTS (
-         SELECT FROM information_schema.tables
-         WHERE table_schema = 'public' AND table_name = 'users'
-       ) AS exists`
-    );
-    if (!rows[0]?.exists) {
-      const migrationPath = path.resolve(process.cwd(), "src/db/migrations/0001_init.sql");
-      const sql = fs.readFileSync(migrationPath, "utf-8");
-      await state.rawExec(sql);
-    }
-    // Ensure OAuth accounts table exists even on previously initialized local DBs
-    const oauthRows = await state.rawQuery<{ exists: boolean }>(
-      `SELECT EXISTS (
-         SELECT FROM information_schema.tables
-         WHERE table_schema = 'public' AND table_name = 'oauth_accounts'
-       ) AS exists`
-    );
-    if (!oauthRows[0]?.exists) {
-      const oauthPath = path.resolve(
-        process.cwd(),
-        "src/db/migrations/0003_oauth_accounts.sql"
-      );
-      const oauthSql = fs.readFileSync(oauthPath, "utf-8");
-      await state.rawExec(oauthSql);
-    }
-    const verifRows = await state.rawQuery<{ exists: boolean }>(
-      `SELECT EXISTS (
-         SELECT FROM information_schema.tables
-         WHERE table_schema = 'public' AND table_name = 'ev_owner_verifications'
-       ) AS exists`
-    );
-    if (!verifRows[0]?.exists) {
-      const verifPath = path.resolve(
-        process.cwd(),
-        "src/db/migrations/0004_ev_owner_verifications.sql"
-      );
-      const verifSql = fs.readFileSync(verifPath, "utf-8");
-      await state.rawExec(verifSql);
-    }
-    if (process.env.VITEST === "true" || process.env.SEED_SAMPLE_DATA === "true") {
-      const { seedIfEmpty } = await import("./seed-data");
-      await seedIfEmpty(state.db);
-    } else {
-      // Remove any previously auto-seeded sample/dummy records from older runs so only real data exists
-      await purgeLeftoverSeedData(state);
-      // Production / real mode: ensure pricing policy row exists without seeding any dummy data
-      await state.db
-        .insert(schema.platformSettings)
-        .values({
-          key: "pricing_policy",
-          value: {
-            platformFeeBps: 500,
-            defaultTaxBps: 1800,
-            holdTtlSeconds: 600,
-            freeCancellationWindowMinutes: 30,
-          },
-        })
-        .onConflictDoNothing();
-    }
-    if (process.env.VITEST !== "true") {
-      const { ensureDemoEvOwnerAccount } = await import("./demo-ev-owner");
-      await ensureDemoEvOwnerAccount(state.db);
-    }
-    globalForDb.__smartMobilitySeeded = true;
+  if (globalForDb.__smartMobilitySeeded) {
+    return state;
   }
-  return state;
+  if (!globalForDb.__smartMobilityReadyPromise) {
+    globalForDb.__smartMobilityReadyPromise = (async () => {
+      // Check if users table exists; if not, run 0001_init.sql and seed
+      const rows = await state.rawQuery<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT FROM information_schema.tables
+           WHERE table_schema = 'public' AND table_name = 'users'
+         ) AS exists`
+      );
+      if (!rows[0]?.exists) {
+        const migrationPath = path.resolve(process.cwd(), "src/db/migrations/0001_init.sql");
+        const sql = fs.readFileSync(migrationPath, "utf-8");
+        await state.rawExec(sql);
+      }
+      // Ensure OAuth accounts table exists even on previously initialized local DBs
+      const oauthRows = await state.rawQuery<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT FROM information_schema.tables
+           WHERE table_schema = 'public' AND table_name = 'oauth_accounts'
+         ) AS exists`
+      );
+      if (!oauthRows[0]?.exists) {
+        const oauthPath = path.resolve(
+          process.cwd(),
+          "src/db/migrations/0003_oauth_accounts.sql"
+        );
+        const oauthSql = fs.readFileSync(oauthPath, "utf-8");
+        await state.rawExec(oauthSql);
+      }
+      const verifRows = await state.rawQuery<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT FROM information_schema.tables
+           WHERE table_schema = 'public' AND table_name = 'ev_owner_verifications'
+         ) AS exists`
+      );
+      if (!verifRows[0]?.exists) {
+        const verifPath = path.resolve(
+          process.cwd(),
+          "src/db/migrations/0004_ev_owner_verifications.sql"
+        );
+        const verifSql = fs.readFileSync(verifPath, "utf-8");
+        await state.rawExec(verifSql);
+      }
+      if (process.env.VITEST === "true" || process.env.SEED_SAMPLE_DATA === "true") {
+        const { seedIfEmpty } = await import("./seed-data");
+        await seedIfEmpty(state.db);
+      } else {
+        // Remove any previously auto-seeded sample/dummy records from older runs so only real data exists
+        await purgeLeftoverSeedData(state);
+        // Production / real mode: ensure pricing policy row exists without seeding any dummy data
+        await state.db
+          .insert(schema.platformSettings)
+          .values({
+            key: "pricing_policy",
+            value: {
+              platformFeeBps: 500,
+              defaultTaxBps: 1800,
+              holdTtlSeconds: 600,
+              freeCancellationWindowMinutes: 30,
+            },
+          })
+          .onConflictDoNothing();
+      }
+      if (process.env.VITEST !== "true") {
+        const { ensureDemoEvOwnerAccount } = await import("./demo-ev-owner");
+        await ensureDemoEvOwnerAccount(state.db);
+      }
+      globalForDb.__smartMobilitySeeded = true;
+      return state;
+    })().catch((err) => {
+      globalForDb.__smartMobilityReadyPromise = undefined;
+      throw err;
+    });
+  }
+  return globalForDb.__smartMobilityReadyPromise;
 }
 
 async function purgeLeftoverSeedData(state: DbState): Promise<void> {
@@ -282,6 +295,7 @@ export async function resetDbForTests(): Promise<void> {
     await state.close();
     globalForDb.__smartMobilityDbPromise = undefined;
     globalForDb.__smartMobilitySeeded = false;
+    globalForDb.__smartMobilityReadyPromise = undefined;
   }
 }
 
