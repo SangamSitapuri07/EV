@@ -19,12 +19,26 @@ import { Button, Card } from "@/components/ui/primitives";
 export const dynamic = "force-dynamic";
 
 export default async function LandingPage() {
-  const preview = await searchFacilities({
-    sortBy: "suitability",
+  let preview: Awaited<ReturnType<typeof searchFacilities>> = {
+    items: [],
+    total: 0,
     page: 1,
     pageSize: 3,
-    radiusKm: 50,
-  });
+    searchCenter: null,
+    geospatialEngine: "POSTGRES_HAVERSINE",
+  };
+  let previewLoadError: string | null = null;
+  try {
+    preview = await searchFacilities({
+      sortBy: "suitability",
+      page: 1,
+      pageSize: 3,
+      radiusKm: 50,
+    });
+  } catch (err) {
+    previewLoadError = err instanceof Error ? err.message : String(err);
+    console.error("[LANDING_PREVIEW_ERROR]", previewLoadError);
+  }
 
   return (
     <div className="bg-[#F4F7FB] min-h-screen">

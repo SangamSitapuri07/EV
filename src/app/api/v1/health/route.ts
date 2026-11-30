@@ -11,9 +11,15 @@ export async function GET(req: Request) {
     const state = await ensureDatabaseReady();
     const rows = await state.rawQuery<{ now: string }>("SELECT NOW()::text AS now");
     let searchCount: number | null = null;
+    let availSpaces: number | null = null;
     if (checkSearch) {
-      const res = await searchFacilities({ sortBy: "suitability", page: 1, pageSize: 3, radiusKm: 50 });
+      const res = await searchFacilities({ sortBy: "suitability", page: 1, pageSize: 20, radiusKm: 25 });
       searchCount = res.items.length;
+      if (res.items[0]) {
+        const { getFacilityAvailability } = await import("@/features/availability/availability.service");
+        const avail = await getFacilityAvailability({ facilityId: res.items[0].id });
+        availSpaces = avail.spaces.length;
+      }
     }
     const payload = {
       status: "healthy",
@@ -24,7 +30,7 @@ export async function GET(req: Request) {
         postgisEnabled: state.hasPostgis,
         serverTime: rows[0]?.now ?? new Date().toISOString(),
       },
-      ...(searchCount !== null ? { searchCount } : {}),
+      ...(searchCount !== null ? { searchCount, availSpaces } : {}),
       paymentGatewayMode: process.env.PAYMENT_GATEWAY_MODE || "sandbox",
       timestamp: new Date().toISOString(),
     };
