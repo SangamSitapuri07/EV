@@ -25,7 +25,7 @@ type LoginValues = z.infer<typeof loginSchema>;
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   google_not_configured:
-    "Google OAuth credentials are not configured on this server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env, or sign in with email and password.",
+    "Google OAuth credentials (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET) are not configured in Vercel Environment Variables yet. Use 1-Click Demo Sign-In, Email & Password, or Create Account below.",
   oauth_cancelled: "Google sign-in was cancelled before completion.",
   oauth_state_invalid: "OAuth session state expired or failed CSRF check. Please try again.",
   oauth_failed: "Google sign-in could not be verified. Please try again.",
@@ -48,6 +48,7 @@ function LoginContent() {
   const [recoveryInfo, setRecoveryInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
+  const [demoCustomerLoading, setDemoCustomerLoading] = useState(false);
 
   const {
     register,
@@ -57,6 +58,25 @@ function LoginContent() {
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
   });
+
+  async function handleDemoCustomerLogin() {
+    setError(null);
+    setDemoCustomerLoading(true);
+    try {
+      const res = await fetch("/api/v1/auth/demo-customer", { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setError(json.error?.message || "Could not sign in as Demo Customer");
+        return;
+      }
+      router.push("/dashboard");
+      router.refresh();
+    } catch {
+      setError("Network error while signing in to Demo Customer");
+    } finally {
+      setDemoCustomerLoading(false);
+    }
+  }
 
   async function handleDemoOwnerLogin() {
     setError(null);
@@ -220,7 +240,25 @@ function LoginContent() {
               }
             />
 
-            {loginMode === "ev_owner" && (
+            {loginMode === "customer" ? (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 space-y-2">
+                <div className="text-xs text-blue-950 font-semibold">
+                  Want instant access without creating an account? Use 1-Click Demo Driver:
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="w-full bg-[#0F2942] hover:bg-[#173A5E] text-white"
+                  disabled={demoCustomerLoading}
+                  onClick={handleDemoCustomerLogin}
+                >
+                  <Car className="h-3.5 w-3.5" />
+                  {demoCustomerLoading
+                    ? "Signing into Demo Customer..."
+                    : "1-Click Sign In as Demo Customer (Instant Access)"}
+                </Button>
+              </div>
+            ) : (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 space-y-2">
                 <div className="text-xs text-emerald-950 font-semibold">
                   No pump owner documents? Use the built-in Demo EV Owner account:
@@ -320,10 +358,19 @@ function LoginContent() {
                   <Car className="h-4 w-4" />
                   Customer Access
                 </div>
-                <h2 className="text-lg font-bold">Fast Google Sign-In for Drivers</h2>
+                <h2 className="text-lg font-bold">Instant Demo &amp; Email Sign-In for Drivers</h2>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Sign in with Google in one click, allow GPS location to see nearby EV charging points on the map, and pre-order charging slots with instant QR gate passes.
+                  Use 1-Click Demo Customer (or register with email) to explore nearby EV charging points on the live map and pre-order slots with instant QR gate passes.
                 </p>
+                <div className="rounded-xl bg-white/10 p-3 text-[11px] text-slate-200 space-y-1">
+                  <div className="font-bold text-emerald-300">Demo Customer Credentials:</div>
+                  <div>
+                    Email: <span className="font-mono text-white">demo.customer@parksmart.demo</span>
+                  </div>
+                  <div>
+                    Password: <span className="font-mono text-white">DemoCustomer@123</span>
+                  </div>
+                </div>
               </>
             ) : (
               <>

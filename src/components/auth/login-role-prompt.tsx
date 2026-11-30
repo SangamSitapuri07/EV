@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Car, X, Zap, ArrowRight } from "lucide-react";
 import { GoogleSignInButton } from "@/components/auth/google-signin-button";
 
@@ -10,7 +10,9 @@ const DISMISS_KEY = "parksmart_login_prompt_dismissed";
 
 export function LoginRolePrompt() {
   const pathname = usePathname();
+  const router = useRouter();
   const [visible, setVisible] = useState(false);
+  const [demoLoading, setDemoLoading] = useState<"customer" | "owner" | null>(null);
 
   useEffect(() => {
     if (pathname === "/login" || pathname === "/register") {
@@ -41,6 +43,23 @@ export function LoginRolePrompt() {
     setVisible(false);
   }
 
+  async function handleQuickDemo(role: "customer" | "owner") {
+    setDemoLoading(role);
+    try {
+      const endpoint =
+        role === "owner" ? "/api/v1/auth/demo-owner" : "/api/v1/auth/demo-customer";
+      const res = await fetch(endpoint, { method: "POST" });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        handleDismiss();
+        router.push(role === "owner" ? "/ev-pumps" : "/dashboard");
+        router.refresh();
+      }
+    } finally {
+      setDemoLoading(null);
+    }
+  }
+
   if (!visible) return null;
 
   return (
@@ -68,7 +87,7 @@ export function LoginRolePrompt() {
             How would you like to sign in?
           </h2>
           <p className="text-xs text-slate-600">
-            Choose Customer or EV Owner to continue directly with Google.
+            Choose Customer or EV Owner to jump straight in with 1-Click Demo, Email, or Google Sign-In.
           </p>
         </div>
 
@@ -86,6 +105,17 @@ export function LoginRolePrompt() {
             </div>
 
             <div className="space-y-2.5">
+              <button
+                type="button"
+                disabled={demoLoading !== null}
+                onClick={() => void handleQuickDemo("customer")}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#0F2942] py-2.5 text-xs font-bold text-white hover:bg-[#173A5E] transition cursor-pointer disabled:opacity-60"
+              >
+                <Car className="h-3.5 w-3.5" />
+                {demoLoading === "customer"
+                  ? "Signing in..."
+                  : "1-Click Demo Customer"}
+              </button>
               <GoogleSignInButton
                 role="CUSTOMER"
                 redirectTo="/dashboard"
@@ -96,7 +126,7 @@ export function LoginRolePrompt() {
                 onClick={handleDismiss}
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
               >
-                More Sign-In Options
+                Email Sign-In / Sign Up
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
@@ -110,11 +140,22 @@ export function LoginRolePrompt() {
               </div>
               <h3 className="text-base font-bold text-slate-900">Login as EV Owner</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                Sign in directly with Google to manage your EV charging pumps, connectors, and pre-orders.
+                Manage your EV charging pumps, connectors, and live customer pre-orders.
               </p>
             </div>
 
             <div className="space-y-2.5">
+              <button
+                type="button"
+                disabled={demoLoading !== null}
+                onClick={() => void handleQuickDemo("owner")}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#10B981] py-2.5 text-xs font-bold text-white hover:bg-[#059669] transition cursor-pointer disabled:opacity-60"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                {demoLoading === "owner"
+                  ? "Signing in..."
+                  : "1-Click Demo EV Owner"}
+              </button>
               <GoogleSignInButton
                 role="EV_OPERATOR"
                 redirectTo="/ev-pumps"
@@ -125,7 +166,7 @@ export function LoginRolePrompt() {
                 onClick={handleDismiss}
                 className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-600 bg-white py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-50 transition"
               >
-                More Sign-In Options
+                Email Sign-In / Sign Up
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
